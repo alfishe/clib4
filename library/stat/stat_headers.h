@@ -17,8 +17,6 @@
 #include "stdlib_headers.h"
 #endif /* _STDLIB_HEADERS_H */
 
-extern mode_t __current_umask;
-
 /****************************************************************************/
 
 extern void __convert_file_info_to_stat(const struct MsgPort *file_system, const struct ExamineData *fib, struct stat *st);
@@ -28,6 +26,7 @@ extern ino_t __soft_link_ino(const char *name);
 extern BOOL __examine_device_name(const char *name, LONG lock_error, struct ExamineData *exd);
 extern BPTR __lock(const char *name, const int mode, int *link_length, char *real_name, size_t real_name_size);
 extern BOOL __is_soft_link(const char *name);
+extern BOOL __names_soft_link(const char *name);
 
 /****************************************************************************/
 

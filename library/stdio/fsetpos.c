@@ -7,7 +7,7 @@
 #endif /* _STDIO_HEADERS_H */
 
 int
-fsetpos(FILE *stream, fpos_t *pos) {
+fsetpos(FILE *stream, const fpos_t *pos) {
     int result = EOF;
     struct _clib4 *__clib4 = __CLIB4;
 
@@ -26,8 +26,8 @@ fsetpos(FILE *stream, fpos_t *pos) {
         return result;
     }
 
-    if (fseek(stream, (long int) (*pos), SEEK_SET) == CHANGE_FILE_ERROR && __get_errno() != OK) {
-        SHOWMSG("fseek failed");
+    if (fseeko64(stream, *pos, SEEK_SET) == SEEK_ERROR) {
+        SHOWMSG("fseeko64 failed");
         goto out;
     }
 

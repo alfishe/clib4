@@ -99,6 +99,7 @@
 #endif /* _STDLIB_CONSTRUCTOR_H */
 
 #include "reap.h"
+#include "../usergroup/group_list.h"
 
 /* This is variable defines where to start to bind unix local ports using inet addresses */
 struct UnixSocket {
@@ -115,6 +116,15 @@ struct UnixSocket {
 #endif /* _STRING_HEADERS_H */
 
 extern int __set_current_path(const char * path_name);
+
+#if !defined(__arm__) && !defined(__aarch64__)
+/* The loader puts the writable segment at the start of a page, whatever the
+   low bits of its address in the file are. With .ctors first and aligned to
+   4 only, all data would be up to 12 bytes off its alignment: a fault for
+   the SPE's evldd, the wrong 16 bytes for AltiVec's lvx. So the segment has
+   to start at a multiple of 16; this adds no data to it. */
+__asm__(".section .ctors,\"aw\",@progbits\n\t.balign 16\n\t.previous");
+#endif
 
 struct ExecBase *SysBase = 0;
 struct ExecIFace *IExec = 0;
@@ -290,14 +300,16 @@ copyEnvironment(struct Hook *hook, struct envHookData *ehd, struct ScanVarsMsg *
     }
 
     if (IUtility->Strlen(message->sv_GDir) <= 4) {
-        if (ehd->env_size == ehd->allocated_size) {
-            if (!(ehd->r->__environment = realloc(ehd->r->__environment, ehd->allocated_size + ENVIRON_SIZE))) {
-                return 1;
+        /* env_size is the bytes in use, with the NULL that ends the table */
+        if (ehd->env_size + sizeof(char *) > ehd->allocated_size) {
+            char **table = realloc(ehd->r->__environment, ehd->allocated_size + ENVIRON_SIZE);
+            if (table == NULL) {
+                return 1;  // the variables copied so far stay
             }
-            IUtility->ClearMem((char *)ehd->r->__environment + ehd->allocated_size, ENVIRON_SIZE);
+            IUtility->ClearMem((char *) table + ehd->allocated_size, ENVIRON_SIZE);
+            ehd->r->__environment = table;
             ehd->allocated_size += ENVIRON_SIZE;
         }
-        char **env = (char **) hook->h_Data;
         uint32 size = IUtility->Strlen(message->sv_Name) + 1 + message->sv_VarLen + 1 + 1;
         char *buffer = (char *) IExec->AllocVecPooled(ehd->r->__environment_pool, size);
         if (buffer == NULL) {
@@ -306,9 +318,9 @@ copyEnvironment(struct Hook *hook, struct envHookData *ehd, struct ScanVarsMsg *
 
         IUtility->SNPrintf(buffer, size - 1, "%s=%s", message->sv_Name, message->sv_Var);
         SHOWMSG(buffer);
-        *env = buffer;
-        env++;
-        hook->h_Data = env;
+        /* by index: the table may have moved */
+        ehd->r->__environment[ehd->env_size / sizeof(char *) - 1] = buffer;
+        ehd->env_size += sizeof(char *);
     }
     return 0;
 }
@@ -337,10 +349,9 @@ makeEnvironment(struct _clib4 *__clib4) {
     if (__clib4->__environment_pool) {
         struct Hook *hook = IExec->AllocSysObjectTags(ASOT_HOOK,
                                                ASOHOOK_Entry, copyEnvironment,
-                                               ASOHOOK_Data, __clib4->__environment,
                                                TAG_DONE);
         if (hook != NULL) {
-            struct envHookData ehd = {1, ENVIRON_SIZE,__clib4};
+            struct envHookData ehd = {sizeof(char *), ENVIRON_SIZE, __clib4};
             IDOS->ScanVars(hook, flags, &ehd);
             IExec->FreeSysObject(ASOT_HOOK, hook);
         }
@@ -509,6 +520,31 @@ selectCpuFunctions(struct Clib4IFace *iface, const struct Clib4Resource *res) {
 }
 #endif
 
+/* Whether the process has opened the library before and not closed it
+   again: libOpen() enters one node for each such process and libClose()
+   removes it. */
+static BOOL
+processHasNode(struct Clib4Resource *res, uint32 pid) {
+    BOOL found = FALSE;
+    size_t iter = 0;
+    void *item;
+
+    IExec->ObtainSemaphore(&res->mapLock);
+
+    while (hashmap_iter(res->children, &iter, &item)) {
+        const struct Clib4Node *node = item;
+
+        if (node->pid == pid) {
+            found = TRUE;
+            break;
+        }
+    }
+
+    IExec->ReleaseSemaphore(&res->mapLock);
+
+    return found;
+}
+
 struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 version) {
     if (version > VERSION) {
         return NULL;
@@ -561,8 +597,17 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
          * orphan the original _clib4 (with its initialised stdio buffers), and cause a
          * crash the next time the main programme calls printf/puts/etc.
          */
+        /*
+         * The inherited pr_UID of a new child is not ours to read: it is the
+         * address of the parent's context, and a parent that has exited in
+         * the meantime has freed it. Reading it then gives whatever the
+         * memory holds now, or a fault if it is no longer mapped. A process
+         * whose own context exists has a node in the resource, so pr_UID is
+         * looked at only then.
+         */
         struct Process *_me = (struct Process *) IExec->FindTask(NULL);
-        if (_me->pr_Task.tc_Node.ln_Type == NT_PROCESS && _me->pr_UID != 0) {
+        if (_me->pr_Task.tc_Node.ln_Type == NT_PROCESS && _me->pr_UID != 0 &&
+            processHasNode(res, IDOS->GetPID(0, GPID_PROCESS))) {
             struct _clib4 *existing = (struct _clib4 *) _me->pr_UID;
             /*
              * Only reuse an existing context if it actually belongs to THIS
@@ -831,6 +876,8 @@ BPTR libExpunge(struct LibraryManagerInterface *Self) {
         libBase->libNode.lib_Flags |= LIBF_DELEXP;
         return result;
     }
+
+    __group_lists_exit();
 
     struct Clib4Resource *res = (APTR) IExec->OpenResource(RESOURCE_NAME);
     if (res) {
@@ -1314,6 +1361,8 @@ struct Clib4Library *libInit(struct Clib4Library *libBase, BPTR seglist, struct 
             goto out;
         }
     }
+
+    __group_lists_init();
 
 #ifdef ARIAOS4
     __reap_init();

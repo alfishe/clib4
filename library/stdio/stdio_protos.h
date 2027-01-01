@@ -37,6 +37,10 @@ extern LONG __delete_object(CONST_STRPTR name);
 extern LONG __rename_object(CONST_STRPTR old_name, CONST_STRPTR new_name);
 extern int __replace_object(CONST_STRPTR old_name, CONST_STRPTR new_name);
 extern BOOL __is_soft_link(const char *name);
+extern BOOL __names_soft_link(const char *name);
+
+/* fopen.c: the mode asks for a file that does not exist yet ('x', C11) */
+extern BOOL __mode_is_exclusive(const char *mode);
 extern struct fd *__get_file_descriptor(struct _clib4 *__clib4, int file_descriptor);
 extern struct fd *__get_file_descriptor_dont_resolve(struct _clib4 *__clib4, int file_descriptor);
 extern int64_t __iob_hook_entry(struct _clib4 *__clib4, struct iob *iob, struct file_action_message *fam);
@@ -46,6 +50,11 @@ extern BOOL __is_valid_fd(struct _clib4 *__clib4, struct fd *fd);
 extern int __find_vacant_fd_entry(struct _clib4 *__clib4);
 extern void __initialize_iob(struct iob *iob, file_action_iob_t action_function, STRPTR custom_buffer, STRPTR buffer, int64_t buffer_size, int file_descriptor, int slot_number, ULONG flags, struct SignalSemaphore *lock);
 extern BOOL __is_valid_iob(struct _clib4 *__clib4, struct iob *iob);
+/* The most descriptors a program can have open: open(), dup(), dup2(), F_DUPFD,
+ * socket() and accept() stop here, and sysconf() and getrlimit() report it.
+ * OPEN_MAX and FOPEN_MAX in the public headers are the least a program can
+ * rely on. */
+#define MAX_OPEN_FILES 1024
 extern int __grow_fd_table(struct _clib4 *__clib4, int max_fd);
 extern int __grow_iob_table(struct _clib4 *__clib4, int max_fd);
 

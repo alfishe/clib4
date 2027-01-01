@@ -374,7 +374,6 @@ C_STAT := \
 
 C_STDIO := \
     prng/__rand48_step.o \
-    prng/__seed48.o \
     prng/drand48.o \
     prng/erand48.o \
     prng/getrandom.o \
@@ -548,6 +547,7 @@ C_STDLIB := \
 	stdlib/lltoa.o \
 	stdlib/main.o \
 	stdlib/malloc.o \
+	stdlib/mallinfo.o \
 	stdlib/malloc_dump.o \
 	stdlib/malloc_usable_size.o \
 	stdlib/mblen.o \
@@ -847,6 +847,7 @@ C_USERGROUP := \
 	usergroup/getpwuid.o \
 	usergroup/getpwuid_r.o \
 	usergroup/getuid.o \
+	usergroup/group_list.o \
 	usergroup/tcgetpgrp.o \
 	usergroup/initgroups.o \
 	usergroup/init_exit.o \

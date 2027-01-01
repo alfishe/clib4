@@ -639,7 +639,7 @@ struct Clib4IFace {
     long int (* ftell) (FILE *stream);                                                                                                               /* 1932 */
     void (* rewind) (FILE *stream);                                                                                                                  /* 1936 */
     int (* fgetpos) (FILE *stream, fpos_t *pos);                                                                                                     /* 1940 */
-    int (* fsetpos) (FILE *stream, fpos_t *pos);                                                                                                     /* 1944 */
+    int (* fsetpos) (FILE *stream, const fpos_t *pos);                                                                                               /* 1944 */
     int (* fgetc) (FILE *stream);                                                                                                                    /* 1948 */
     int (* getc) (FILE *stream);                                                                                                                     /* 1952 */
     int (* getchar) (void);                                                                                                                          /* 1956 */
@@ -1400,6 +1400,8 @@ struct Clib4IFace {
     int (* siginterrupt) (int sig, int flag);                                                                                                        /* 4540 */
     const char * (* __get_ctype_table) (void);                                                                                                       /* 4544 */
     APTR (* __reap_start_thread) (APTR entry, const struct TagItem *tags);                                                                            /* 4548 */
+    struct mallinfo (* mallinfo) (void);                                                                                                              /* 4552 */
+    struct mallinfo2 (* mallinfo2) (void);                                                                                                            /* 4556 */
 };
 
 #if defined(__arm__)

@@ -32,6 +32,7 @@ static void out_init_file(Out *out, FILE *f) {
     out->buffer_size = f->size;
     out->buffer_pos = f->position;
     out->file = f;
+    out->failed = 0;
 }
 
 static void out(struct _clib4 *__clib4, Out *_out, const char *text, size_t l) {
@@ -44,7 +45,8 @@ static void out(struct _clib4 *__clib4, Out *_out, const char *text, size_t l) {
         const char *w = text;
         _out->buffer_pos += length;
         while (length--) {
-            __fputc(__clib4, *w++, _out->file, (((struct iob *) _out->file)->iob_Flags & IOBF_BUFFER_MODE));
+            if (__fputc(__clib4, *w++, _out->file, (((struct iob *) _out->file)->iob_Flags & IOBF_BUFFER_MODE)) == EOF)
+                _out->failed = 1;
         }
     } else {
         // Write into a bounded buffer.
@@ -223,7 +225,13 @@ static int fmt_fp(struct _clib4 *__clib4, Out *f, long double y, int w, int p, i
 
     if (!isfinite(y)) {
         char *s = (t & 32) ? "inf" : "INF";
+#ifdef __SPE__
+        /* An SPE compare takes a NaN for a number, so y != y is never
+           true: isnan() looks at the bits */
+        if (isnan(y)) s = (t & 32) ? "nan" : "NAN";
+#else
         if (y != y) s = (t & 32) ? "nan" : "NAN";
+#endif
         pad(__clib4, f, ' ', w, 3 + pl, fl & ~ZERO_PAD);
         out(__clib4, f, prefix, pl);
         out(__clib4, f, s, 3);
@@ -623,8 +631,10 @@ static int printf_core(struct _clib4 *__clib4, Out *f, const char *fmt, va_list 
         switch (t) {
             case 'b':
                 a = fmt_b(arg.i, z, t & 32);
+                /* The prefix of 'x' and 'X' is found in the table by the
+                   character; 'b' has no entry there. */
                 if (arg.i && (fl & ALT_FORM))
-                    prefix += (t >> 4), pl = 2;
+                    prefix = (t & 32) ? "0b" : "0B", pl = 2;
                 if (xp && p < 0)
                     goto overflow;
                 if (xp)
@@ -822,6 +832,14 @@ __vfprintf_r(struct _clib4 *__clib4, FILE *f, const char *format, va_list ap) {
 		return EOF;
 	}
 
+    /* out() stores into the stream's buffer directly: set the stream up for
+       writing first, as fputc() does (a read-only stream fails, read data
+       still buffered is given up) */
+    if (__fputc_check(__clib4, f) < 0) {
+        RETURN(EOF);
+        return EOF;
+    }
+
     SHOWMSG("Formatting File pointer");
     Out _out[1];
     out_init_file(_out, f);
@@ -859,7 +877,13 @@ __vfprintf_r(struct _clib4 *__clib4, FILE *f, const char *format, va_list ap) {
      * nest flockfile/funlockfile, and funlockfile unconditionally clears
      * the IOBF_LOCKED flag, causing the outer funlockfile to skip
      * ReleaseSemaphore — permanently leaking the lock. */
-    __sflush(__clib4, (struct iob *)f);
+    if (__sflush(__clib4, (struct iob *)f) != 0)
+        _out->failed = 1;
+
+    /* The count is the result only if every character was written: an
+       output error is reported with a negative value (C11 7.21.6.1). */
+    if (_out->failed)
+        ret = EOF;
 
     RETURN(ret);
     return ret;
